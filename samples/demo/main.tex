@@ -1,0 +1,41 @@
+\documentclass[11pt]{article}
+\usepackage{kotex}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+
+\title{TeX IDE 데모 문서}
+\author{TeX IDE}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{소개}
+이 문서는 실시간 미리보기와 AI 편집을 시험하기 위한 예제입니다.
+Inline math: $e^{i\pi} + 1 = 0$.
+
+\input{chapters/intro}
+
+\section{그림}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.4\linewidth]{./figs/sample}
+  \caption{예제 그림}
+\end{figure}
+
+\section{표}
+\begin{table}[h]
+  \centering
+  \begin{tabular}{lcr}
+    \toprule
+    항목 & 값 & 단위 \\
+    \midrule
+    길이 & 3.0 & m \\
+    무게 & 1.2 & kg \\
+    \bottomrule
+  \end{tabular}
+  \caption{예제 표}
+\end{table}
+
+\end{document}

@@ -1,0 +1,8 @@
+node_modules/
+out/
+dist/
+.texide/
+*.log
+src/renderer/public/pdfjs/
+!tests/fixtures/*.log
+*.tsbuildinfo

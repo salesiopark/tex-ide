@@ -1,0 +1,273 @@
+// Imperative PDF viewer on pdf.js (DESIGN.md §8):
+// - only pages near the viewport are rendered; far pages release their canvas
+// - a new document is swapped in only after its visible pages are rendered
+//   (no flicker), and the scroll position is restored by (page, fraction) anchor
+// - the previous document is destroyed after the swap
+import * as pdfjs from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+
+const asset = (dir: string): string => new URL(`pdfjs/${dir}/`, document.baseURI).href
+const PAGE_GAP = 12
+const PAD = 12
+
+interface Slot {
+  div: HTMLDivElement
+  canvas: HTMLCanvasElement | null
+  /** Page size at scale 1 (PDF points). */
+  baseW: number
+  baseH: number
+  /** Scale the canvas was rendered at (0 = not rendered). */
+  renderedScale: number
+  task: RenderTask | null
+}
+
+export interface ViewerState {
+  page: number
+  pages: number
+  zoomLabel: string
+}
+
+export class PdfViewer {
+  private inner: HTMLDivElement
+  private doc: PDFDocumentProxy | null = null
+  private slots: Slot[] = []
+  private zoom: 'fit' | number = 'fit'
+  private scale = 1
+  private loadGen = 0
+  private rafPending = false
+  private resizeObs: ResizeObserver
+  private lastWidth = 0
+  onState: (s: ViewerState) => void = () => {}
+
+  constructor(private container: HTMLDivElement) {
+    this.inner = document.createElement('div')
+    this.inner.className = 'pdf-inner'
+    container.appendChild(this.inner)
+    container.addEventListener('scroll', this.onScroll, { passive: true })
+    this.resizeObs = new ResizeObserver(() => {
+      const w = this.container.clientWidth
+      if (w !== this.lastWidth) {
+        this.lastWidth = w
+        if (this.zoom === 'fit' && this.doc) this.relayout()
+      }
+    })
+    this.resizeObs.observe(container)
+  }
+
+  async load(data: Uint8Array): Promise<void> {
+    const gen = ++this.loadGen
+    const task = pdfjs.getDocument({
+      data: data.slice(), // pdf.js transfers the buffer to the worker; keep the caller's copy intact
+      cMapUrl: asset('cmaps'),
+      cMapPacked: true,
+      standardFontDataUrl: asset('standard_fonts'),
+      wasmUrl: asset('wasm'),
+      iccUrl: asset('iccs')
+    })
+    let newDoc: PDFDocumentProxy
+    try {
+      newDoc = await task.promise
+    } catch (e) {
+      console.warn('[pdf] load failed', e)
+      return
+    }
+    if (gen !== this.loadGen) {
+      void newDoc.loadingTask.destroy()
+      return
+    }
+    const pages = await Promise.all(Array.from({ length: newDoc.numPages }, (_, i) => newDoc.getPage(i + 1)))
+    if (gen !== this.loadGen) {
+      void newDoc.loadingTask.destroy()
+      return
+    }
+    const anchor = this.captureAnchor()
+    const newSlots: Slot[] = pages.map((p) => {
+      const vp = p.getViewport({ scale: 1 })
+      const div = document.createElement('div')
+      div.className = 'pdf-page'
+      return { div, canvas: null, baseW: vp.width, baseH: vp.height, renderedScale: 0, task: null }
+    })
+    const scale = this.computeScale(newSlots)
+    for (const s of newSlots) this.sizeSlot(s, scale)
+
+    // Render the pages that will be visible after the swap, off-DOM, before swapping.
+    const tops = this.layoutTops(newSlots, scale)
+    const targetTop = anchor ? tops[Math.min(anchor.page, newSlots.length - 1)] + anchor.frac * newSlots[Math.min(anchor.page, newSlots.length - 1)].baseH * scale : 0
+    const viewH = this.container.clientHeight
+    const visible = newSlots.map((_, i) => i).filter((i) => tops[i] + newSlots[i].baseH * scale >= targetTop - viewH * 0.5 && tops[i] <= targetTop + viewH * 1.5)
+    await Promise.all(visible.map((i) => this.renderSlot(pages[i], newSlots[i], scale).catch(() => {})))
+    if (gen !== this.loadGen) {
+      for (const s of newSlots) s.task?.cancel()
+      void newDoc.loadingTask.destroy()
+      return
+    }
+
+    // Swap.
+    const oldDoc = this.doc
+    for (const s of this.slots) s.task?.cancel()
+    this.inner.replaceChildren(...newSlots.map((s) => s.div))
+    this.doc = newDoc
+    this.slots = newSlots
+    this.scale = scale
+    this.container.scrollTop = targetTop
+    if (oldDoc) void oldDoc.loadingTask.destroy()
+    this.scheduleUpdate()
+    this.emitState()
+  }
+
+  zoomIn(): void {
+    this.setZoom((this.zoom === 'fit' ? this.scale : this.zoom) * 1.2)
+  }
+  zoomOut(): void {
+    this.setZoom((this.zoom === 'fit' ? this.scale : this.zoom) / 1.2)
+  }
+  fitWidth(): void {
+    this.zoom = 'fit'
+    this.relayout()
+  }
+  private setZoom(z: number): void {
+    this.zoom = Math.min(5, Math.max(0.25, z))
+    this.relayout()
+  }
+
+  destroy(): void {
+    this.loadGen++
+    this.resizeObs.disconnect()
+    this.container.removeEventListener('scroll', this.onScroll)
+    for (const s of this.slots) s.task?.cancel()
+    void this.doc?.loadingTask.destroy()
+    this.doc = null
+    this.slots = []
+    this.inner.remove()
+  }
+
+  // ---- layout ----
+
+  private computeScale(slots: Slot[]): number {
+    if (this.zoom !== 'fit') return this.zoom
+    const maxW = Math.max(...slots.map((s) => s.baseW), 1)
+    const avail = Math.max(100, this.container.clientWidth - PAD * 2 - 14 /* scrollbar */)
+    return avail / maxW
+  }
+
+  private sizeSlot(s: Slot, scale: number): void {
+    s.div.style.width = `${Math.floor(s.baseW * scale)}px`
+    s.div.style.height = `${Math.floor(s.baseH * scale)}px`
+  }
+
+  private layoutTops(slots: Slot[], scale: number): number[] {
+    const tops: number[] = []
+    let y = PAD
+    for (const s of slots) {
+      tops.push(y)
+      y += Math.floor(s.baseH * scale) + PAGE_GAP
+    }
+    return tops
+  }
+
+  private relayout(): void {
+    if (!this.doc) return
+    const anchor = this.captureAnchor()
+    this.scale = this.computeScale(this.slots)
+    for (const s of this.slots) this.sizeSlot(s, this.scale)
+    if (anchor) {
+      const tops = this.layoutTops(this.slots, this.scale)
+      const i = Math.min(anchor.page, this.slots.length - 1)
+      this.container.scrollTop = tops[i] + anchor.frac * this.slots[i].baseH * this.scale
+    }
+    this.scheduleUpdate()
+    this.emitState()
+  }
+
+  private captureAnchor(): { page: number; frac: number } | null {
+    if (this.slots.length === 0) return null
+    const st = this.container.scrollTop
+    const tops = this.layoutTops(this.slots, this.scale)
+    for (let i = 0; i < this.slots.length; i++) {
+      const h = Math.floor(this.slots[i].baseH * this.scale)
+      if (st < tops[i] + h + PAGE_GAP) return { page: i, frac: Math.max(0, (st - tops[i]) / (this.slots[i].baseH * this.scale)) }
+    }
+    return { page: this.slots.length - 1, frac: 0 }
+  }
+
+  // ---- rendering ----
+
+  private onScroll = (): void => {
+    this.scheduleUpdate()
+    this.emitState()
+  }
+
+  private scheduleUpdate(): void {
+    if (this.rafPending) return
+    this.rafPending = true
+    requestAnimationFrame(() => {
+      this.rafPending = false
+      void this.updateVisible()
+    })
+  }
+
+  private async updateVisible(): Promise<void> {
+    const doc = this.doc
+    if (!doc) return
+    const st = this.container.scrollTop
+    const viewH = this.container.clientHeight
+    const tops = this.layoutTops(this.slots, this.scale)
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i]
+      const top = tops[i]
+      const bottom = top + s.baseH * this.scale
+      const near = bottom >= st - viewH && top <= st + viewH * 2
+      const far = bottom < st - viewH * 4 || top > st + viewH * 5
+      if (near && s.renderedScale !== this.scale && !s.task) {
+        const page = await doc.getPage(i + 1)
+        if (doc !== this.doc) return
+        void this.renderSlot(page, s, this.scale).catch(() => {})
+      } else if (far && s.canvas) {
+        // Free memory of far-away pages.
+        s.canvas.width = 0
+        s.canvas.height = 0
+        s.canvas.remove()
+        s.canvas = null
+        s.renderedScale = 0
+      }
+    }
+  }
+
+  /** Render a page into a fresh canvas and replace the slot's canvas only when done. */
+  private async renderSlot(page: PDFPageProxy, s: Slot, scale: number): Promise<void> {
+    const dpr = window.devicePixelRatio || 1
+    const vp = page.getViewport({ scale: scale * dpr })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.floor(vp.width)
+    canvas.height = Math.floor(vp.height)
+    canvas.style.width = `${Math.floor(s.baseW * scale)}px`
+    canvas.style.height = `${Math.floor(s.baseH * scale)}px`
+    s.task?.cancel()
+    const task = page.render({ canvas, viewport: vp })
+    s.task = task
+    try {
+      await task.promise
+    } finally {
+      if (s.task === task) s.task = null
+    }
+    if (s.canvas) {
+      s.canvas.width = 0
+      s.canvas.remove()
+    }
+    s.canvas = canvas
+    s.renderedScale = scale
+    s.div.replaceChildren(canvas)
+  }
+
+  private emitState(): void {
+    const anchor = this.captureAnchor()
+    this.onState({
+      page: anchor ? anchor.page + 1 : 0,
+      pages: this.slots.length,
+      zoomLabel: this.zoom === 'fit' ? '폭 맞춤' : `${Math.round(this.scale * 100)}%`
+    })
+  }
+}
