@@ -102,6 +102,20 @@ export interface FsChange {
   path: string
 }
 
+export type MenuCommand = 'openFolder' | 'save' | 'saveAll' | 'compile' | 'print' | 'toggleInvert'
+
+/** Page size for printing (first page of the PDF), in PDF points. */
+export interface PrintRequest {
+  widthPt: number
+  heightPt: number
+}
+
+export interface PrintResult {
+  success: boolean
+  /** e.g. 'cancelled' or 'failed' */
+  reason?: string
+}
+
 /** API exposed on window.texide by the preload script. */
 export interface TexIdeApi {
   openProjectDialog(): Promise<ProjectInfo | null>
@@ -123,4 +137,6 @@ export interface TexIdeApi {
   syncForward(path: string, line: number, column: number): Promise<SyncBox[]>
   syncInverse(page: number, x: number, y: number): Promise<SyncTarget | null>
   onFilesChanged(listener: (changes: FsChange[]) => void): () => void
+  print(req: PrintRequest): Promise<PrintResult>
+  onMenuCommand(listener: (cmd: MenuCommand) => void): () => void
 }

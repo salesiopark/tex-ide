@@ -147,3 +147,26 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
   padding: 2px 8px;
   cursor: pointer;
 }
+
+/* PDF colour inversion (viewer only) */
+.pdf-scroll.inverted .pdf-page { background: #111; }
+.pdf-scroll.inverted .pdf-page canvas { filter: invert(1) hue-rotate(180deg); }
+.icon-btn.active { background: #0e639c; color: #fff; border-radius: 3px; }
+.icon-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Printing: only the page images prepared by pdf/print.ts */
+#print-root { display: none; }
+@media print {
+  @page { margin: 0; }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block; }
+  #print-root img {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    object-fit: contain;
+    break-after: page;
+  }
+  #print-root img:last-child { break-after: auto; }
+}

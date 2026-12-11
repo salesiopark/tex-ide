@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { PdfViewer, type ViewerState } from '../pdf/PdfViewer'
 import { useCompile } from '../store/compile'
 import { forwardSync, registerViewer } from '../pdf/sync'
+import { printPdf } from '../pdf/print'
+import { useView } from '../store/view'
 
 export function PdfPane(): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -10,6 +12,8 @@ export function PdfPane(): React.JSX.Element {
   const pdfVersion = useCompile((s) => s.pdfVersion)
   const last = useCompile((s) => s.last)
   const status = useCompile((s) => s.status)
+  const inverted = useView((s) => s.pdfInverted)
+  const toggleInverted = useView((s) => s.togglePdfInverted)
 
   useEffect(() => {
     const viewer = new PdfViewer(hostRef.current!)
@@ -44,6 +48,17 @@ export function PdfPane(): React.JSX.Element {
             {vs.page} / {vs.pages}
           </span>
         )}
+        <button
+          className={`icon-btn${inverted ? ' active' : ''}`}
+          onClick={toggleInverted}
+          title="PDF 색 반전 (Ctrl+Shift+D) — 인쇄에는 적용되지 않습니다"
+          aria-pressed={inverted}
+        >
+          ◐ 반전
+        </button>
+        <button className="icon-btn" onClick={() => void printPdf()} title="PDF 인쇄 (Ctrl+P)" disabled={pdfVersion === 0}>
+          🖨 인쇄
+        </button>
         <button className="icon-btn" onClick={() => viewerRef.current?.zoomOut()} title="축소">
           −
         </button>
@@ -54,7 +69,7 @@ export function PdfPane(): React.JSX.Element {
           +
         </button>
       </div>
-      <div className="pdf-scroll" ref={hostRef} />
+      <div className={`pdf-scroll${inverted ? ' inverted' : ''}`} ref={hostRef} />
       {pdfVersion === 0 && (
         <div className="empty-hint pdf-empty">
           {status.state === 'running' ? '첫 컴파일 중…' : last ? '컴파일에 실패해 표시할 PDF가 없습니다. 아래 문제 패널을 확인하세요.' : 'PDF가 아직 없습니다.'}

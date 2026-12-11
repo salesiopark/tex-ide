@@ -8,6 +8,7 @@ import { ProblemsPanel } from './components/ProblemsPanel'
 import { closeAllDocuments, handleExternalChanges } from './editor/documents'
 import { useWorkspace } from './store/workspace'
 import { useCompile } from './store/compile'
+import { runCommand } from './commands'
 
 export function App(): React.JSX.Element {
   const setProject = useWorkspace((s) => s.setProject)
@@ -34,8 +35,10 @@ export function App(): React.JSX.Element {
       // Drop results that belong to a project we already left.
       if (r.projectRoot === useWorkspace.getState().project?.root) useCompile.getState().setResult(r)
     })
+    const offMenu = window.texide.onMenuCommand(runCommand)
     const offFiles = window.texide.onFilesChanged((changes) => void handleExternalChanges(changes))
     return () => {
+      offMenu()
       offFiles()
       offProject()
       offStatus()

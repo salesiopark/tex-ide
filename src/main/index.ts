@@ -1,8 +1,8 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, shell } from 'electron'
 import fs from 'node:fs/promises'
-import type { BufferUpdate, CompileSettings, EngineSetting, ProjectInfo, SyncBox, SyncTarget } from '@shared/ipc'
+import type { BufferUpdate, CompileSettings, EngineSetting, MenuCommand, PrintRequest, PrintResult, ProjectInfo, SyncBox, SyncTarget } from '@shared/ipc'
 import { Settings } from './settings'
 import { Workspace } from './workspace'
 import { BufferMirror } from './bufferMirror'
@@ -140,6 +140,21 @@ function registerIpc(): void {
     const exists = await fs.stat(path.join(workspace.root, ...file.split('/'))).then(() => true, () => false)
     return exists ? { file, line: src.line } : null
   })
+  // Print the page images the renderer prepared (system print dialog).
+  ipcMain.handle('app:print', (e, req: PrintRequest): Promise<PrintResult> => {
+    const microns = (pt: unknown): number => Math.max(1000, Math.round((str2num(pt, 'size') / 72) * 25400))
+    return new Promise((resolve) => {
+      e.sender.print(
+        {
+          silent: false,
+          printBackground: true,
+          margins: { marginType: 'none' },
+          pageSize: { width: microns(req?.widthPt), height: microns(req?.heightPt) }
+        },
+        (success, reason) => resolve({ success, reason: reason || undefined })
+      )
+    })
+  })
   ipcMain.on('compile:request', (_e, kind: unknown) => {
     compiler.request(kind === 'fast' ? 'fast' : 'full')
   })
@@ -153,6 +168,36 @@ function registerIpc(): void {
     }
     return compileSettings()
   })
+}
+
+/** Menu items run renderer commands (the renderer owns buffers and the PDF). */
+function buildMenu(): Menu {
+  const send = (cmd: MenuCommand) => () => win?.webContents.send('menu:command', cmd)
+  return Menu.buildFromTemplate([
+    {
+      label: '파일(&F)',
+      submenu: [
+        { id: 'openFolder', label: '폴더 열기…', accelerator: 'CmdOrCtrl+O', click: send('openFolder') },
+        { type: 'separator' },
+        { id: 'save', label: '저장', accelerator: 'CmdOrCtrl+S', click: send('save') },
+        { id: 'saveAll', label: '모두 저장', accelerator: 'CmdOrCtrl+Shift+S', click: send('saveAll') },
+        { type: 'separator' },
+        { id: 'compile', label: '컴파일', accelerator: 'F5', click: send('compile') },
+        { type: 'separator' },
+        { id: 'print', label: 'PDF 인쇄…', accelerator: 'CmdOrCtrl+P', click: send('print') },
+        { type: 'separator' },
+        { label: '끝내기', role: 'quit' }
+      ]
+    },
+    {
+      label: '보기(&V)',
+      submenu: [
+        { id: 'toggleInvert', label: 'PDF 색 반전', accelerator: 'CmdOrCtrl+Shift+D', click: send('toggleInvert') },
+        { type: 'separator' },
+        { label: '개발자 도구', accelerator: 'F12', role: 'toggleDevTools' }
+      ]
+    }
+  ])
 }
 
 function createCompiler(): CompileService {
@@ -193,7 +238,6 @@ async function createWindow(): Promise<void> {
     minHeight: 600,
     title: 'TeX IDE',
     backgroundColor: '#1e1e1e',
-    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -258,6 +302,8 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   if (!primary) return
+  nativeTheme.themeSource = 'dark'
+  Menu.setApplicationMenu(buildMenu())
   settings = new Settings(app.getPath('userData'))
   await settings.load()
   workspace = new Workspace(settings)

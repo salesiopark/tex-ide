@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BufferUpdate, CompileResult, CompileStatus, FsChange, ProjectInfo, TexIdeApi } from '@shared/ipc'
+import type { BufferUpdate, CompileResult, CompileStatus, FsChange, MenuCommand, ProjectInfo, TexIdeApi } from '@shared/ipc'
 
 const api: TexIdeApi = {
   openProjectDialog: () => ipcRenderer.invoke('project:openDialog'),
@@ -36,6 +36,12 @@ const api: TexIdeApi = {
     const handler = (_e: unknown, changes: FsChange[]): void => listener(changes)
     ipcRenderer.on('fs:changed', handler)
     return () => ipcRenderer.removeListener('fs:changed', handler)
+  },
+  print: (req) => ipcRenderer.invoke('app:print', req),
+  onMenuCommand: (listener) => {
+    const handler = (_e: unknown, cmd: MenuCommand): void => listener(cmd)
+    ipcRenderer.on('menu:command', handler)
+    return () => ipcRenderer.removeListener('menu:command', handler)
   }
 }
 

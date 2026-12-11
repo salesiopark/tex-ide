@@ -10,6 +10,18 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
 const asset = (dir: string): string => new URL(`pdfjs/${dir}/`, document.baseURI).href
+
+/** Open PDF bytes with the app's pdf.js settings (local cmaps, fonts, wasm). */
+export function openPdf(data: Uint8Array): pdfjs.PDFDocumentLoadingTask {
+  return pdfjs.getDocument({
+    data: data.slice(), // pdf.js transfers the buffer to the worker; keep the caller's copy intact
+    cMapUrl: asset('cmaps'),
+    cMapPacked: true,
+    standardFontDataUrl: asset('standard_fonts'),
+    wasmUrl: asset('wasm'),
+    iccUrl: asset('iccs')
+  })
+}
 const PAGE_GAP = 12
 const PAD = 12
 
@@ -62,14 +74,7 @@ export class PdfViewer {
 
   async load(data: Uint8Array): Promise<void> {
     const gen = ++this.loadGen
-    const task = pdfjs.getDocument({
-      data: data.slice(), // pdf.js transfers the buffer to the worker; keep the caller's copy intact
-      cMapUrl: asset('cmaps'),
-      cMapPacked: true,
-      standardFontDataUrl: asset('standard_fonts'),
-      wasmUrl: asset('wasm'),
-      iccUrl: asset('iccs')
-    })
+    const task = openPdf(data)
     let newDoc: PDFDocumentProxy
     try {
       newDoc = await task.promise

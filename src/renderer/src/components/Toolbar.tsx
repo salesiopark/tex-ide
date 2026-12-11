@@ -1,22 +1,11 @@
 import type { EngineSetting } from '@shared/ipc'
-import { closeAllDocuments, saveAll } from '../editor/documents'
+import { openFolder, saveAllDocuments } from '../commands'
 import { useWorkspace } from '../store/workspace'
 import { useCompile } from '../store/compile'
 
 export function Toolbar(): React.JSX.Element {
-  const { project, setProject, status, setStatus } = useWorkspace()
+  const { project, setProject, status } = useWorkspace()
   const { status: cstatus, last, settings, setSettings } = useCompile()
-
-  const openFolder = async (): Promise<void> => {
-    const info = await window.texide.openProjectDialog()
-    if (info) {
-      closeAllDocuments()
-      useCompile.getState().clear()
-      setProject(info)
-      setSettings(await window.texide.getCompileSettings())
-      setStatus(`프로젝트 열림: ${info.root}`)
-    }
-  }
 
   const changeRoot = async (value: string): Promise<void> => {
     const info = await window.texide.setRootFile(value === '__auto__' ? null : value)
@@ -40,8 +29,8 @@ export function Toolbar(): React.JSX.Element {
 
   return (
     <div className="toolbar">
-      <button onClick={openFolder}>폴더 열기</button>
-      <button onClick={() => void saveAll().then(() => setStatus('모두 저장됨'))} disabled={!project}>
+      <button onClick={() => void openFolder()} title="Ctrl+O">폴더 열기</button>
+      <button onClick={() => void saveAllDocuments()} disabled={!project} title="Ctrl+Shift+S">
         모두 저장
       </button>
       <span className="sep" />
