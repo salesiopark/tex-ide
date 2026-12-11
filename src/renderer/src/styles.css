@@ -32,6 +32,21 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .toolbar button:disabled, .toolbar select:disabled { opacity: 0.5; cursor: default; }
 .toolbar .sep { width: 1px; height: 20px; background: var(--border); }
 .toolbar .spacer { flex: 1; }
+
+.template-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  min-height: 30px; padding: 3px 10px;
+  background: var(--bg-2); border-bottom: 1px solid var(--border);
+}
+.template-bar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+.tpl-group { color: var(--fg-dim); font-size: 11px; margin-right: 2px; }
+.tpl-btn {
+  background: var(--bg-3); color: var(--fg); border: 1px solid var(--border); border-radius: 3px;
+  padding: 1px 7px; height: 22px; cursor: pointer;
+  font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px;
+}
+.tpl-btn:hover:not(:disabled) { border-color: var(--accent); background: #37373d; }
+.tpl-btn:disabled { opacity: 0.4; cursor: default; }
 .toolbar .status { color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 .root-select { display: flex; align-items: center; gap: 6px; color: var(--fg-dim); }
 

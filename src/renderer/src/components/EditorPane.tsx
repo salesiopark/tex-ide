@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { monaco } from '../editor/monaco'
 import { closeDocument, getModel, isDirty, openDocument, reloadFromDisk, saveDocument } from '../editor/documents'
 import { forwardSync, registerCursorProvider } from '../pdf/sync'
+import { registerTemplateEditor } from '../editor/templates'
 import { useWorkspace } from '../store/workspace'
 
 const FONT_KEY = 'texide.editorFontSize'
@@ -71,8 +72,10 @@ export function EditorPane(): React.JSX.Element {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Minus, () => setFontSize(currentFont() - 1))
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Digit0, () => setFontSize(FONT_DEFAULT))
 
+    registerTemplateEditor(editor)
     editorRef.current = editor
     return () => {
+      registerTemplateEditor(null)
       host.removeEventListener('wheel', onWheel, { capture: true })
       registerCursorProvider(null)
       editor.dispose()

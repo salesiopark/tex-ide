@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { Toolbar } from './components/Toolbar'
+import { TemplateBar } from './components/TemplateBar'
 import { FileTree } from './components/FileTree'
 import { EditorPane } from './components/EditorPane'
 import { PdfPane } from './components/PdfPane'
@@ -49,6 +50,7 @@ export function App(): React.JSX.Element {
   return (
     <div className="app">
       <Toolbar />
+      <TemplateBar />
       <Group orientation="horizontal" className="main-group">
         <Panel id="left" defaultSize="55" minSize="25">
           <Group orientation="vertical">
