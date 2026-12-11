@@ -99,3 +99,36 @@ export function closeDocument(path: string): void {
 export function closeAllDocuments(): void {
   for (const path of [...docs.keys()]) closeDocument(path)
 }
+
+/**
+ * Files changed on disk outside the IDE. Clean buffers reload (as an undoable edit);
+ * dirty buffers are flagged as conflicts for the user to resolve.
+ */
+export async function handleExternalChanges(changes: { kind: string; path: string }[]): Promise<void> {
+  for (const c of changes) {
+    const doc = docs.get(c.path)
+    if (!doc || (c.kind !== 'change' && c.kind !== 'add')) continue
+    if (isDirty(c.path)) {
+      useWorkspace.getState().setConflict(c.path, true)
+      continue
+    }
+    await reloadFromDisk(c.path)
+  }
+}
+
+/** Replace a buffer with the disk content (undoable) and mark it saved. */
+export async function reloadFromDisk(path: string): Promise<void> {
+  const doc = docs.get(path)
+  if (!doc) return
+  const file = await window.texide.readFile(path)
+  const model = doc.model
+  if (model.getValue(monaco.editor.EndOfLinePreference.LF) !== file.content) {
+    model.pushStackElement()
+    model.pushEditOperations([], [{ range: model.getFullModelRange(), text: file.content }], () => null)
+    model.pushStackElement()
+  }
+  doc.savedVersion = model.getAlternativeVersionId()
+  useWorkspace.getState().setDirty(path, false)
+  useWorkspace.getState().setConflict(path, false)
+  pushToMain(path, doc)
+}

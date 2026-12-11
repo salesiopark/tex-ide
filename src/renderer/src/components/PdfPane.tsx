@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PdfViewer, type ViewerState } from '../pdf/PdfViewer'
 import { useCompile } from '../store/compile'
+import { forwardSync, registerViewer } from '../pdf/sync'
 
 export function PdfPane(): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -14,9 +15,13 @@ export function PdfPane(): React.JSX.Element {
     const viewer = new PdfViewer(hostRef.current!)
     viewer.onState = setVs
     viewerRef.current = viewer
+    registerViewer(viewer)
     const pdf = useCompile.getState().pdf
     if (pdf) void viewer.load(pdf)
-    return () => viewer.destroy()
+    return () => {
+      registerViewer(null)
+      viewer.destroy()
+    }
   }, [])
 
   useEffect(() => {
@@ -31,6 +36,9 @@ export function PdfPane(): React.JSX.Element {
       <div className="pane-header pdf-header">
         <span>PDF 미리보기</span>
         <span className="spacer" />
+        <button className="icon-btn" onClick={() => void forwardSync()} title="편집기 커서 위치를 PDF에서 보기 (Ctrl+Alt+J) · PDF 더블클릭 = 소스로 이동">
+          ⇢ 커서 위치
+        </button>
         {vs.pages > 0 && (
           <span className="pdf-pageinfo">
             {vs.page} / {vs.pages}

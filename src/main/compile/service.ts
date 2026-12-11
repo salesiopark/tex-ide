@@ -23,6 +23,13 @@ export interface CompileServiceEvents {
   result(r: CompileResult): void
 }
 
+export interface BuildInfo {
+  mirrorDir: string
+  /** Folder of the root file inside the mirror (compiler cwd). */
+  cwd: string
+  pdfName: string
+}
+
 export class CompileService {
   private mirror: ProjectMirror | null = null
   private running = false
@@ -32,11 +39,24 @@ export class CompileService {
   /** Last result and last produced PDF, replayed to a renderer that (re)loads. */
   private lastResult: CompileResult | null = null
   private lastPdf: Uint8Array | null = null
+  /** Where the PDF shown to the user was built (for SyncTeX). */
+  private build: BuildInfo | null = null
+  /** True after one automatic .aux cleanup, until a compile has no .aux errors. */
+  private auxRecovered = false
 
   constructor(
     private getContext: () => CompileContext | null,
     private events: CompileServiceEvents
   ) {}
+
+  buildInfo(): BuildInfo | null {
+    return this.build
+  }
+
+  /** Mirror path of a project-relative file (for SyncTeX input paths). */
+  mirrorPath(rel: string): string | null {
+    return this.mirror ? this.mirror.abs(rel) : null
+  }
 
   /** Latest result, carrying the latest PDF even if that result produced none. */
   last(): CompileResult | null {
@@ -64,6 +84,8 @@ export class CompileService {
     this.mirror = null
     this.lastResult = null
     this.lastPdf = null
+    this.build = null
+    this.auxRecovered = false
     this.kill()
   }
 
@@ -112,6 +134,25 @@ export class CompileService {
       // (e.g. latexmk found the mirror up to date from an earlier session).
       const pdf = pdfAfter > 0 && (pdfAfter > pdfBefore || !this.lastPdf) ? new Uint8Array(await fs.readFile(pdfPath)) : null
       const errors = diagnostics.filter((d) => d.severity === 'error').length
+      if (pdf) this.build = { mirrorDir: mirror.dir, cwd, pdfName: `${jobName}.pdf` }
+
+      // A broken .aux (e.g. written by a fast pass that failed mid-document) makes every
+      // later run fail. Delete the aux files once and rebuild (DESIGN.md §8, agy #3).
+      // TeX reports such errors at the root's \begin{document} line (where the .aux is read)
+      // or, less often, inside the .aux itself.
+      const beginLine = beginDocumentLine(rootSource)
+      const auxBroken = diagnostics.some(
+        (d) => d.severity === 'error' && (d.file?.toLowerCase().endsWith('.aux') || (beginLine !== null && d.file === rootRel && d.line === beginLine))
+      )
+      if (auxBroken && !this.auxRecovered) {
+        this.auxRecovered = true
+        await removeAuxFiles(cwd)
+        this.pending = 'full'
+        diagnostics.unshift({ severity: 'info', file: null, line: null, message: '손상된 .aux 파일을 지우고 다시 컴파일합니다.' })
+      } else if (!auxBroken) {
+        this.auxRecovered = false
+      }
+
       this.emit({
         ok: !proc.error && errors === 0 && proc.code === 0,
         kind: effectiveKind,
@@ -193,6 +234,23 @@ export function mapLogPath(raw: string, cwd: string, mirrorDir: string): string 
   const abs = path.resolve(cwd, cleaned)
   if (!isInside(mirrorDir, abs)) return null
   return toPosix(path.relative(mirrorDir, abs))
+}
+
+/** 1-based line of the first \begin{document} outside a comment, or null. */
+export function beginDocumentLine(source: string): number | null {
+  const lines = source.split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const code = lines[i].replace(/(^|[^\\])%.*$/, '$1')
+    if (/\\begin\s*\{document\}/.test(code)) return i + 1
+  }
+  return null
+}
+
+async function removeAuxFiles(dir: string): Promise<void> {
+  const entries = await fs.readdir(dir, { withFileTypes: true, recursive: true }).catch(() => [])
+  for (const e of entries) {
+    if (e.isFile() && e.name.toLowerCase().endsWith('.aux')) await fs.rm(path.join(e.parentPath, e.name), { force: true })
+  }
 }
 
 function tail(text: string, n: number): string {

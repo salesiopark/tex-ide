@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { monaco } from '../editor/monaco'
-import { closeDocument, getModel, isDirty, openDocument, saveDocument } from '../editor/documents'
+import { closeDocument, getModel, isDirty, openDocument, reloadFromDisk, saveDocument } from '../editor/documents'
+import { forwardSync, registerCursorProvider } from '../pdf/sync'
 import { useWorkspace } from '../store/workspace'
 
 export function EditorPane(): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const viewStates = useRef(new Map<string, monaco.editor.ICodeEditorViewState | null>())
-  const { tabs, active, dirty, setActive, closeTab, setStatus } = useWorkspace()
+  const { tabs, active, dirty, conflicts, setActive, closeTab, setStatus, setConflict } = useWorkspace()
   const reveal = useWorkspace((s) => s.reveal)
 
   // Create the editor once.
@@ -28,8 +29,24 @@ export function EditorPane(): React.JSX.Element {
       const path = useWorkspace.getState().active
       if (path) void saveDocument(path).then(() => setStatus(`저장됨: ${path}`))
     })
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyJ, () => void forwardSync())
+    editor.addAction({
+      id: 'texide.forwardSync',
+      label: 'PDF에서 이 위치 보기',
+      contextMenuGroupId: 'navigation',
+      run: () => void forwardSync()
+    })
+    registerCursorProvider(() => {
+      const model = editor.getModel()
+      const pos = editor.getPosition()
+      if (!model || !pos) return null
+      return { path: model.uri.path.slice(1), line: pos.lineNumber, column: pos.column - 1 }
+    })
     editorRef.current = editor
-    return () => editor.dispose()
+    return () => {
+      registerCursorProvider(null)
+      editor.dispose()
+    }
   }, [setStatus])
 
   // Switch model when the active tab changes, keeping per-file view state.
@@ -50,6 +67,7 @@ export function EditorPane(): React.JSX.Element {
       .then((model) => {
         if (cancelled) return
         editor.setModel(model)
+        window.texide.setActiveFile(active)
         const vs = viewStates.current.get(active)
         if (vs) editor.restoreViewState(vs)
         editor.focus()
@@ -97,6 +115,15 @@ export function EditorPane(): React.JSX.Element {
           </div>
         ))}
       </div>
+      {active && conflicts[active] && (
+        <div className="conflict-bar">
+          <span>이 파일이 IDE 밖에서 바뀌었습니다. 저장하지 않은 편집이 있습니다.</span>
+          <button onClick={() => void reloadFromDisk(active).then(() => setStatus(`디스크 내용으로 다시 불러옴: ${active}`))}>
+            디스크 내용 불러오기
+          </button>
+          <button onClick={() => setConflict(active, false)}>내 편집 유지</button>
+        </div>
+      )}
       <div className="editor-host" ref={hostRef} />
       {!active && <div className="empty-hint">파일 트리에서 파일을 선택하세요.</div>}
     </div>

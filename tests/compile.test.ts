@@ -35,3 +35,9 @@ test('mapLogPath maps mirror files to project paths and drops system files', () 
   assert.equal(mapLogPath(path.join(mirror, 'paper', 'main.tex'), cwd, mirror), 'paper/main.tex')
   assert.equal(mapLogPath('C:\\Program Files\\MiKTeX\\tex\\latex\\base\\article.cls', cwd, mirror), null)
 })
+
+test('beginDocumentLine finds the first uncommented \\begin{document}', async () => {
+  const { beginDocumentLine } = await import('../src/main/compile/service')
+  assert.equal(beginDocumentLine('\\documentclass{article}\n% \\begin{document}\n\\begin{document}\nx\n'), 3)
+  assert.equal(beginDocumentLine('\\documentclass{article}\n'), null)
+})

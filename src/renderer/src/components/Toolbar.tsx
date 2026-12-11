@@ -68,7 +68,9 @@ export function Toolbar(): React.JSX.Element {
           onChange={(e) => void changeRoot(e.target.value)}
           disabled={!project}
         >
-          <option value="__auto__">자동 ({project?.rootPinned ? '감지' : (project?.rootFile ?? '없음')})</option>
+          <option value="__auto__">
+            자동 ({project?.rootPinned ? '감지' : `${project?.rootFile ?? '없음'}${project?.rootSource === 'magic' ? ' · % !TEX root' : ''}`})
+          </option>
           {project?.rootCandidates.map((c) => (
             <option key={c} value={c}>
               {c}

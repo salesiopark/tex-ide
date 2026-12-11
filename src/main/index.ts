@@ -1,11 +1,14 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
-import type { BufferUpdate, CompileSettings, EngineSetting, ProjectInfo } from '@shared/ipc'
+import fs from 'node:fs/promises'
+import type { BufferUpdate, CompileSettings, EngineSetting, ProjectInfo, SyncBox, SyncTarget } from '@shared/ipc'
 import { Settings } from './settings'
 import { Workspace } from './workspace'
 import { BufferMirror } from './bufferMirror'
-import { CompileService } from './compile/service'
+import { CompileService, mapLogPath } from './compile/service'
+import { forwardSearch, inverseSearch } from './compile/synctex'
+import { ProjectWatcher, type FsChange } from './watcher'
 import { isInside } from './paths'
 
 const AUTO_COMPILE_DELAY_MS = 500
@@ -15,6 +18,7 @@ let win: BrowserWindow | null = null
 let settings: Settings
 let workspace: Workspace
 let compiler: CompileService
+let watcher: ProjectWatcher
 const mirror = new BufferMirror()
 let autoTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -49,8 +53,23 @@ async function openProject(root: string): Promise<ProjectInfo> {
   mirror.clear()
   compiler.reset()
   const info = await workspace.open(root)
+  await watcher.start(info.root)
   compiler.request('full')
   return info
+}
+
+/** Files changed outside the IDE: refresh the tree/root, tell the renderer, recompile. */
+async function handleFsChanges(changes: FsChange[]): Promise<void> {
+  if (!workspace.root) return
+  const structural = changes.some((c) => c.kind !== 'change' || c.path.toLowerCase().endsWith('.tex'))
+  if (structural) win?.webContents.send('project:changed', await workspace.info())
+  win?.webContents.send('fs:changed', changes)
+  if (compileSettings().autoCompile) compiler.request('fast')
+}
+
+function str2num(v: unknown, name: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name}: 숫자가 필요합니다.`)
+  return v
 }
 
 function scheduleAutoCompile(): void {
@@ -79,7 +98,8 @@ function registerIpc(): void {
   ipcMain.handle('file:save', async (_e, rel: unknown, content: unknown) => {
     const p = str(rel, 'path')
     const text = str(content, 'content')
-    await workspace.saveFile(p, text)
+    const written = await workspace.saveFile(p, text)
+    watcher.noteOwnWrite(p, written)
     const buf = mirror.get(p)
     if (buf) mirror.update({ ...buf, content: text, dirty: false })
     if (autoTimer) {
@@ -94,6 +114,31 @@ function registerIpc(): void {
   })
   ipcMain.on('buffer:close', (_e, rel: unknown) => {
     if (typeof rel === 'string') mirror.close(rel)
+  })
+  ipcMain.on('editor:active', async (_e, rel: unknown) => {
+    if (typeof rel !== 'string' || !workspace.current) return
+    const content = mirror.get(rel)?.content ?? (await workspace.readFile(rel).then((f) => f.content, () => ''))
+    if (workspace.setActiveFile(rel, content)) {
+      win?.webContents.send('project:changed', workspace.current)
+      compiler.request('full')
+    }
+  })
+  ipcMain.handle('synctex:forward', async (_e, rel: unknown, line: unknown, column: unknown): Promise<SyncBox[]> => {
+    const build = compiler.buildInfo()
+    const input = compiler.mirrorPath(str(rel, 'path'))
+    if (!build || !input) return []
+    return forwardSearch(build.cwd, build.pdfName, input, str2num(line, 'line'), str2num(column, 'column'))
+  })
+  ipcMain.handle('synctex:inverse', async (_e, page: unknown, x: unknown, y: unknown): Promise<SyncTarget | null> => {
+    const build = compiler.buildInfo()
+    if (!build) return null
+    const src = await inverseSearch(build.cwd, build.pdfName, str2num(page, 'page'), str2num(x, 'x'), str2num(y, 'y'))
+    if (!src) return null
+    const file = mapLogPath(src.input, build.cwd, build.mirrorDir)
+    if (!file || !workspace.root) return null
+    // Only offer files that exist in the project (not e.g. generated .aux/.bbl files).
+    const exists = await fs.stat(path.join(workspace.root, ...file.split('/'))).then(() => true, () => false)
+    return exists ? { file, line: src.line } : null
   })
   ipcMain.on('compile:request', (_e, kind: unknown) => {
     compiler.request(kind === 'fast' ? 'fast' : 'full')
@@ -188,6 +233,7 @@ async function createWindow(): Promise<void> {
   if (initial && !workspace.root) {
     try {
       await workspace.open(initial)
+      await watcher.start(workspace.root!)
     } catch (e) {
       console.warn('[texide] 시작 프로젝트를 열 수 없습니다:', (e as Error).message)
     }
@@ -214,6 +260,7 @@ app.whenReady().then(async () => {
   await settings.load()
   workspace = new Workspace(settings)
   compiler = createCompiler()
+  watcher = new ProjectWatcher((changes) => void handleFsChanges(changes))
   mirror.onUpdate((u, prev) => {
     if (prev && prev.content !== u.content) scheduleAutoCompile()
   })
@@ -227,5 +274,6 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   compiler?.kill()
+  void watcher?.stop()
   if (process.platform !== 'darwin') app.quit()
 })

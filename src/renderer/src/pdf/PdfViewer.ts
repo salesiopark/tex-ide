@@ -41,12 +41,15 @@ export class PdfViewer {
   private resizeObs: ResizeObserver
   private lastWidth = 0
   onState: (s: ViewerState) => void = () => {}
+  /** Double-click on a page: 1-based page and position in PDF points (top-left origin). */
+  onPageDoubleClick: (page: number, x: number, y: number) => void = () => {}
 
   constructor(private container: HTMLDivElement) {
     this.inner = document.createElement('div')
     this.inner.className = 'pdf-inner'
     container.appendChild(this.inner)
     container.addEventListener('scroll', this.onScroll, { passive: true })
+    container.addEventListener('dblclick', this.onDblClick)
     this.resizeObs = new ResizeObserver(() => {
       const w = this.container.clientWidth
       if (w !== this.lastWidth) {
@@ -137,11 +140,49 @@ export class PdfViewer {
     this.loadGen++
     this.resizeObs.disconnect()
     this.container.removeEventListener('scroll', this.onScroll)
+    this.container.removeEventListener('dblclick', this.onDblClick)
     for (const s of this.slots) s.task?.cancel()
     void this.doc?.loadingTask.destroy()
     this.doc = null
     this.slots = []
     this.inner.remove()
+  }
+
+  /**
+   * Scroll to SyncTeX boxes and flash them. Boxes are in PDF points (top-left origin);
+   * only boxes on the first box's page are drawn.
+   */
+  highlight(boxes: { page: number; x: number; y: number; w: number; h: number }[]): void {
+    if (!boxes.length || !this.slots.length) return
+    const pageIdx = Math.min(Math.max(boxes[0].page - 1, 0), this.slots.length - 1)
+    const slot = this.slots[pageIdx]
+    const onPage = boxes.filter((b) => b.page === boxes[0].page)
+    const tops = this.layoutTops(this.slots, this.scale)
+    const yMin = Math.min(...onPage.map((b) => b.y))
+    const yMax = Math.max(...onPage.map((b) => b.y + b.h))
+    const target = tops[pageIdx] + ((yMin + yMax) / 2) * this.scale - this.container.clientHeight / 2
+    this.container.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
+    for (const el of slot.div.querySelectorAll('.sync-mark')) el.remove()
+    for (const b of onPage) {
+      const mark = document.createElement('div')
+      mark.className = 'sync-mark'
+      const w = b.w > 1 ? b.w : slot.baseW - b.x - 20
+      mark.style.left = `${b.x * this.scale - 2}px`
+      mark.style.top = `${b.y * this.scale - 2}px`
+      mark.style.width = `${Math.max(8, w * this.scale + 4)}px`
+      mark.style.height = `${Math.max(6, b.h * this.scale + 4)}px`
+      slot.div.appendChild(mark)
+      setTimeout(() => mark.remove(), 2000)
+    }
+  }
+
+  private onDblClick = (e: MouseEvent): void => {
+    const pageDiv = (e.target as HTMLElement).closest('.pdf-page') as HTMLDivElement | null
+    if (!pageDiv) return
+    const idx = this.slots.findIndex((s) => s.div === pageDiv)
+    if (idx < 0) return
+    const rect = pageDiv.getBoundingClientRect()
+    this.onPageDoubleClick(idx + 1, (e.clientX - rect.left) / this.scale, (e.clientY - rect.top) / this.scale)
   }
 
   // ---- layout ----
@@ -259,7 +300,7 @@ export class PdfViewer {
     }
     s.canvas = canvas
     s.renderedScale = scale
-    s.div.replaceChildren(canvas)
+    s.div.prepend(canvas)
   }
 
   private emitState(): void {

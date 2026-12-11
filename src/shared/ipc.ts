@@ -19,7 +19,11 @@ export interface ProjectInfo {
   rootCandidates: string[]
   /** True when rootFile was pinned by the user rather than detected. */
   rootPinned: boolean
+  /** How rootFile was chosen. */
+  rootSource: RootSource
 }
+
+export type RootSource = 'pinned' | 'magic' | 'auto'
 
 export interface FileContent {
   path: string
@@ -79,6 +83,25 @@ export interface CompileSettings {
   autoCompile: boolean
 }
 
+/** A SyncTeX box on a PDF page, in PDF points with a top-left origin. */
+export interface SyncBox {
+  page: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface SyncTarget {
+  file: string
+  line: number
+}
+
+export interface FsChange {
+  kind: 'add' | 'change' | 'unlink' | 'addDir' | 'unlinkDir'
+  path: string
+}
+
 /** API exposed on window.texide by the preload script. */
 export interface TexIdeApi {
   openProjectDialog(): Promise<ProjectInfo | null>
@@ -96,4 +119,8 @@ export interface TexIdeApi {
   setCompileSettings(patch: Partial<CompileSettings>): Promise<CompileSettings>
   onCompileStatus(listener: (s: CompileStatus) => void): () => void
   onCompileResult(listener: (r: CompileResult) => void): () => void
+  setActiveFile(path: string): void
+  syncForward(path: string, line: number, column: number): Promise<SyncBox[]>
+  syncInverse(page: number, x: number, y: number): Promise<SyncTarget | null>
+  onFilesChanged(listener: (changes: FsChange[]) => void): () => void
 }

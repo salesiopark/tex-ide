@@ -115,3 +115,35 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .problem.warning .picon { color: #cca700; }
 .problem.info .picon { color: #75beff; }
 .log-view { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; font: 12px Consolas, 'D2Coding', monospace; color: #c8c8c8; white-space: pre-wrap; word-break: break-all; }
+
+/* SyncTeX highlight */
+.pdf-page { position: relative; }
+.sync-mark {
+  position: absolute;
+  background: rgba(255, 213, 79, 0.35);
+  outline: 2px solid rgba(255, 193, 7, 0.9);
+  border-radius: 2px;
+  pointer-events: none;
+  animation: sync-fade 2s ease-out forwards;
+}
+@keyframes sync-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
+/* External change conflict */
+.conflict-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: #5a4a14;
+  color: #ffe9a8;
+  font-size: 12px;
+}
+.conflict-bar span { flex: 1; }
+.conflict-bar button {
+  background: #2d2d2d;
+  color: #eee;
+  border: 1px solid #777;
+  border-radius: 3px;
+  padding: 2px 8px;
+  cursor: pointer;
+}

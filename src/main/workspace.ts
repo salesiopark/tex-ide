@@ -1,8 +1,8 @@
 import path from 'node:path'
 import fs from 'node:fs/promises'
-import type { FileContent, FileNode, ProjectInfo } from '@shared/ipc'
+import type { FileContent, FileNode, ProjectInfo, RootSource } from '@shared/ipc'
 import { resolveInProject, toPosix } from './paths'
-import { isRootCandidate, pickDefaultRoot } from './latex/root'
+import { isRootCandidate, parseMagicRoot, pickDefaultRoot } from './latex/root'
 import type { Settings } from './settings'
 
 /** Folders never shown in the tree nor mirrored for compilation. */
@@ -25,6 +25,9 @@ export class Workspace {
   /** Last computed project info (tree, root file). */
   current: ProjectInfo | null = null
   private rootPinned: string | null = null
+  /** Root named by "% !TEX root" in the most recently activated file that had one. */
+  private magicRoot: string | null = null
+  private texFiles: string[] = []
 
   constructor(private settings: Settings) {}
 
@@ -33,6 +36,7 @@ export class Workspace {
     if (!st.isDirectory()) throw new Error(`폴더가 아닙니다: ${root}`)
     this.root = path.resolve(root)
     this.rootPinned = this.settings.get().pinnedRoots?.[this.root] ?? null
+    this.magicRoot = null
     await this.settings.update({ lastProject: this.root })
     return this.info()
   }
@@ -51,18 +55,43 @@ export class Workspace {
         /* unreadable file: skip */
       }
     }
-    let rootFile = this.rootPinned && texFiles.includes(this.rootPinned) ? this.rootPinned : null
-    const pinned = rootFile !== null
-    if (!rootFile) rootFile = pickDefaultRoot(candidates)
+    this.texFiles = texFiles
+    const { rootFile, rootSource } = this.effectiveRoot(candidates)
     this.current = {
       root: this.root,
       name: path.basename(this.root),
       tree,
       rootFile,
       rootCandidates: candidates,
-      rootPinned: pinned
+      rootPinned: rootSource === 'pinned',
+      rootSource
     }
     return this.current
+  }
+
+  /** Root priority (DESIGN.md §8): pinned > "% !TEX root" of the active file > auto. */
+  private effectiveRoot(candidates: string[]): { rootFile: string | null; rootSource: RootSource } {
+    if (this.rootPinned && this.texFiles.includes(this.rootPinned)) return { rootFile: this.rootPinned, rootSource: 'pinned' }
+    if (this.magicRoot && this.texFiles.includes(this.magicRoot)) return { rootFile: this.magicRoot, rootSource: 'magic' }
+    return { rootFile: pickDefaultRoot(candidates), rootSource: 'auto' }
+  }
+
+  /**
+   * The editor switched to `rel`. If its first lines name a root ("% !TEX root = ../main.tex"),
+   * that root is used until another file names a different one. Returns true when the root changed.
+   */
+  setActiveFile(rel: string, content: string): boolean {
+    if (!this.current || !rel.toLowerCase().endsWith('.tex')) return false
+    const magic = parseMagicRoot(content)
+    if (!magic) return false
+    const dir = path.posix.dirname(rel)
+    const resolved = path.posix.normalize(path.posix.join(dir === '.' ? '' : dir, magic.replace(/\\/g, '/')))
+    if (resolved.startsWith('..') || !this.texFiles.includes(resolved) || resolved === this.magicRoot) return false
+    this.magicRoot = resolved
+    const before = this.current.rootFile
+    const { rootFile, rootSource } = this.effectiveRoot(this.current.rootCandidates)
+    this.current = { ...this.current, rootFile, rootSource, rootPinned: rootSource === 'pinned' }
+    return rootFile !== before
   }
 
   async setRootFile(rel: string | null): Promise<ProjectInfo> {
@@ -92,7 +121,7 @@ export class Workspace {
   }
 
   /** Save LF content, converting to the file's original EOL style. */
-  async saveFile(rel: string, contentLF: string): Promise<void> {
+  async saveFile(rel: string, contentLF: string): Promise<string> {
     const abs = await this.abs(rel)
     let eol: 'LF' | 'CRLF' = 'LF'
     try {
@@ -104,6 +133,7 @@ export class Workspace {
     const out = eol === 'CRLF' ? contentLF.replace(/\n/g, '\r\n') : contentLF
     await fs.mkdir(path.dirname(abs), { recursive: true })
     await fs.writeFile(abs, out, 'utf8')
+    return out
   }
 
   async abs(rel: string): Promise<string> {

@@ -6,7 +6,7 @@ import { EditorPane } from './components/EditorPane'
 import { PdfPane } from './components/PdfPane'
 import { ProblemsPanel } from './components/ProblemsPanel'
 import { ChatPane } from './components/Placeholders'
-import { closeAllDocuments } from './editor/documents'
+import { closeAllDocuments, handleExternalChanges } from './editor/documents'
 import { useWorkspace } from './store/workspace'
 import { useCompile } from './store/compile'
 
@@ -35,7 +35,9 @@ export function App(): React.JSX.Element {
       // Drop results that belong to a project we already left.
       if (r.projectRoot === useWorkspace.getState().project?.root) useCompile.getState().setResult(r)
     })
+    const offFiles = window.texide.onFilesChanged((changes) => void handleExternalChanges(changes))
     return () => {
+      offFiles()
       offProject()
       offStatus()
       offResult()

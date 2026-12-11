@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BufferUpdate, CompileResult, CompileStatus, ProjectInfo, TexIdeApi } from '@shared/ipc'
+import type { BufferUpdate, CompileResult, CompileStatus, FsChange, ProjectInfo, TexIdeApi } from '@shared/ipc'
 
 const api: TexIdeApi = {
   openProjectDialog: () => ipcRenderer.invoke('project:openDialog'),
@@ -28,6 +28,14 @@ const api: TexIdeApi = {
     const handler = (_e: unknown, r: CompileResult): void => listener(r)
     ipcRenderer.on('compile:result', handler)
     return () => ipcRenderer.removeListener('compile:result', handler)
+  },
+  setActiveFile: (path) => ipcRenderer.send('editor:active', path),
+  syncForward: (path, line, column) => ipcRenderer.invoke('synctex:forward', path, line, column),
+  syncInverse: (page, x, y) => ipcRenderer.invoke('synctex:inverse', page, x, y),
+  onFilesChanged: (listener) => {
+    const handler = (_e: unknown, changes: FsChange[]): void => listener(changes)
+    ipcRenderer.on('fs:changed', handler)
+    return () => ipcRenderer.removeListener('fs:changed', handler)
   }
 }
 
