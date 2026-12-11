@@ -117,6 +117,40 @@ export interface PrintResult {
 }
 
 /** API exposed on window.texide by the preload script. */
+/** One chapter/section heading of the document (DocOutline). */
+export interface SectionEntry {
+  /** -1 part, 0 chapter, 1 section, 2 subsection, 3 subsubsection, 4 paragraph, 5 subparagraph */
+  level: number
+  title: string
+  /** Number as LaTeX would print it with the standard classes; null when unnumbered. */
+  number: string | null
+  file: string
+  line: number
+}
+
+export type LabelKind = 'equation' | 'theorem' | 'figure' | 'table' | 'section' | 'other'
+
+export interface LabelEntry {
+  key: string
+  file: string
+  line: number
+  kind: LabelKind
+  /** 수식, 그림, 표, 절, 기타 or the theorem's display name (\newtheorem{thm}{정리} → 정리) */
+  kindName: string
+  preview: string
+  /** From the last compile's .aux; null before the first compile or for a new label. */
+  number: string | null
+  page: string | null
+}
+
+export interface DocOutline {
+  root: string | null
+  /** Files reached from the root through \input / \include. */
+  files: string[]
+  sections: SectionEntry[]
+  labels: LabelEntry[]
+}
+
 export interface TexIdeApi {
   openProjectDialog(): Promise<ProjectInfo | null>
   getProject(): Promise<ProjectInfo | null>
@@ -139,4 +173,7 @@ export interface TexIdeApi {
   onFilesChanged(listener: (changes: FsChange[]) => void): () => void
   print(req: PrintRequest): Promise<PrintResult>
   onMenuCommand(listener: (cmd: MenuCommand) => void): () => void
+  getOutline(): Promise<DocOutline>
+  /** Sources or numbers may have changed (edits, saves, compiles, root change). */
+  onOutlineDirty(listener: () => void): () => void
 }

@@ -2,7 +2,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, shell } from 'electron'
 import fs from 'node:fs/promises'
-import type { BufferUpdate, CompileSettings, EngineSetting, MenuCommand, PrintRequest, PrintResult, ProjectInfo, SyncBox, SyncTarget } from '@shared/ipc'
+import type { BufferUpdate, CompileSettings, DocOutline, EngineSetting, MenuCommand, PrintRequest, PrintResult, ProjectInfo, SyncBox, SyncTarget } from '@shared/ipc'
 import { Settings } from './settings'
 import { Workspace } from './workspace'
 import { BufferMirror } from './bufferMirror'
@@ -10,6 +10,7 @@ import { CompileService, mapLogPath } from './compile/service'
 import { forwardSearch, inverseSearch } from './compile/synctex'
 import { ProjectWatcher, type FsChange } from './watcher'
 import { isInside } from './paths'
+import { buildOutline, readAuxLabels } from './latex/outline'
 
 const AUTO_COMPILE_DELAY_MS = 500
 const ENGINES: EngineSetting[] = ['auto', 'pdflatex', 'xelatex', 'lualatex']
@@ -64,7 +65,37 @@ async function handleFsChanges(changes: FsChange[]): Promise<void> {
   const structural = changes.some((c) => c.kind !== 'change' || c.path.toLowerCase().endsWith('.tex'))
   if (structural) win?.webContents.send('project:changed', await workspace.info())
   win?.webContents.send('fs:changed', changes)
+  notifyOutline()
   if (compileSettings().autoCompile) compiler.request('fast')
+}
+
+let outlineTimer: ReturnType<typeof setTimeout> | null = null
+/** Tell the renderer the outline may be stale (debounced; the renderer re-reads when it shows it). */
+function notifyOutline(): void {
+  if (outlineTimer) clearTimeout(outlineTimer)
+  outlineTimer = setTimeout(() => {
+    outlineTimer = null
+    win?.webContents.send('outline:dirty')
+  }, 250)
+}
+
+/** Document structure and labels from the root (open buffers win over disk), numbers from the last .aux. */
+async function documentOutline(): Promise<DocOutline> {
+  const root = workspace.root
+  const rootFile = workspace.current?.rootFile
+  if (!root || !rootFile) return { root: null, files: [], sections: [], labels: [] }
+  const read = async (rel: string): Promise<string | null> => {
+    const buf = mirror.get(rel)
+    if (buf) return buf.content
+    const abs = path.join(root, ...rel.split('/'))
+    if (!isInside(root, abs)) return null
+    return fs.readFile(abs, 'utf8').catch(() => null)
+  }
+  const build = compiler.buildInfo()
+  const numbers = build
+    ? await readAuxLabels((abs) => fs.readFile(abs, 'utf8').catch(() => null), path.join(build.cwd, build.pdfName.replace(/\.pdf$/i, '.aux')))
+    : undefined
+  return buildOutline(rootFile, read, numbers)
 }
 
 function str2num(v: unknown, name: string): number {
@@ -158,6 +189,7 @@ function registerIpc(): void {
   ipcMain.on('compile:request', (_e, kind: unknown) => {
     compiler.request(kind === 'fast' ? 'fast' : 'full')
   })
+  ipcMain.handle('outline:get', () => documentOutline())
   ipcMain.handle('compile:getSettings', async () => compileSettings())
   ipcMain.handle('compile:getLast', async () => compiler.last())
   ipcMain.handle('compile:setSettings', async (_e, patch: Partial<CompileSettings>) => {
@@ -215,7 +247,10 @@ function createCompiler(): CompileService {
     },
     {
       status: (s) => win?.webContents.send('compile:status', s),
-      result: (r) => win?.webContents.send('compile:result', r)
+      result: (r) => {
+        win?.webContents.send('compile:result', r)
+        notifyOutline() // new label numbers
+      }
     }
   )
 }
@@ -310,7 +345,10 @@ app.whenReady().then(async () => {
   compiler = createCompiler()
   watcher = new ProjectWatcher((changes) => void handleFsChanges(changes))
   mirror.onUpdate((u, prev) => {
-    if (prev && prev.content !== u.content) scheduleAutoCompile()
+    if (prev && prev.content !== u.content) {
+      scheduleAutoCompile()
+      notifyOutline()
+    }
   })
   registerAppProtocol()
   registerIpc()

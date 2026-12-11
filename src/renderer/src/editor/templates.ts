@@ -12,6 +12,18 @@ interface SnippetController extends monaco.editor.IEditorContribution {
   insert(template: string): void
 }
 
+/** Inserts plain text at the cursor (replacing the selection), as one undo step. */
+export function insertText(text: string): boolean {
+  if (!editor || !editor.getModel()) return false
+  const sel = editor.getSelection()
+  if (!sel) return false
+  editor.focus()
+  editor.pushUndoStop()
+  editor.executeEdits('texide.insert', [{ range: sel, text, forceMoveMarkers: true }])
+  editor.pushUndoStop()
+  return true
+}
+
 /** Inserts a template at the cursor (wrapping the selection where the template allows). */
 export function insertTemplate(tpl: LatexTemplate): boolean {
   if (!editor || !editor.getModel()) return false

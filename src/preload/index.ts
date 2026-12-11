@@ -38,6 +38,12 @@ const api: TexIdeApi = {
     return () => ipcRenderer.removeListener('fs:changed', handler)
   },
   print: (req) => ipcRenderer.invoke('app:print', req),
+  getOutline: () => ipcRenderer.invoke('outline:get'),
+  onOutlineDirty: (listener) => {
+    const handler = (): void => listener()
+    ipcRenderer.on('outline:dirty', handler)
+    return () => ipcRenderer.removeListener('outline:dirty', handler)
+  },
   onMenuCommand: (listener) => {
     const handler = (_e: unknown, cmd: MenuCommand): void => listener(cmd)
     ipcRenderer.on('menu:command', handler)
