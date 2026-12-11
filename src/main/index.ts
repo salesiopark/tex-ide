@@ -247,7 +247,8 @@ async function createWindow(): Promise<void> {
 
 // One instance per settings folder: a second launch focuses the first window instead
 // of compiling into the same mirror folder at the same time.
-if (!app.requestSingleInstanceLock()) app.quit()
+const primary = app.requestSingleInstanceLock()
+if (!primary) app.quit()
 app.on('second-instance', () => {
   if (win) {
     if (win.isMinimized()) win.restore()
@@ -256,6 +257,7 @@ app.on('second-instance', () => {
 })
 
 app.whenReady().then(async () => {
+  if (!primary) return
   settings = new Settings(app.getPath('userData'))
   await settings.load()
   workspace = new Workspace(settings)

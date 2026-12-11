@@ -69,7 +69,7 @@ export function Toolbar(): React.JSX.Element {
           disabled={!project}
         >
           <option value="__auto__">
-            자동 ({project?.rootPinned ? '감지' : `${project?.rootFile ?? '없음'}${project?.rootSource === 'magic' ? ' · % !TEX root' : ''}`})
+            자동 ({project?.rootPinned ? '감지' : `${project?.rootFile ?? '없음'}${project?.rootSource === 'magic' ? ' · 열린 파일 기준' : ''}`})
           </option>
           {project?.rootCandidates.map((c) => (
             <option key={c} value={c}>

@@ -25,7 +25,7 @@ export class Workspace {
   /** Last computed project info (tree, root file). */
   current: ProjectInfo | null = null
   private rootPinned: string | null = null
-  /** Root named by "% !TEX root" in the most recently activated file that had one. */
+  /** Root chosen by the most recently activated file: a root document itself, or the file its "% !TEX root" names. */
   private magicRoot: string | null = null
   private texFiles: string[] = []
 
@@ -69,7 +69,7 @@ export class Workspace {
     return this.current
   }
 
-  /** Root priority (DESIGN.md §8): pinned > "% !TEX root" of the active file > auto. */
+  /** Root priority (DESIGN.md §8): pinned > last opened root document / "% !TEX root" target > auto. */
   private effectiveRoot(candidates: string[]): { rootFile: string | null; rootSource: RootSource } {
     if (this.rootPinned && this.texFiles.includes(this.rootPinned)) return { rootFile: this.rootPinned, rootSource: 'pinned' }
     if (this.magicRoot && this.texFiles.includes(this.magicRoot)) return { rootFile: this.magicRoot, rootSource: 'magic' }
@@ -77,17 +77,26 @@ export class Workspace {
   }
 
   /**
-   * The editor switched to `rel`. If its first lines name a root ("% !TEX root = ../main.tex"),
-   * that root is used until another file names a different one. Returns true when the root changed.
+   * The editor switched to `rel`. A root document becomes the root; a file whose first lines name a
+   * root ("% !TEX root = ../main.tex") switches to that root. Other files keep the current root.
+   * Returns true when the root changed.
    */
   setActiveFile(rel: string, content: string): boolean {
     if (!this.current || !rel.toLowerCase().endsWith('.tex')) return false
-    const magic = parseMagicRoot(content)
-    if (!magic) return false
-    const dir = path.posix.dirname(rel)
-    const resolved = path.posix.normalize(path.posix.join(dir === '.' ? '' : dir, magic.replace(/\\/g, '/')))
-    if (resolved.startsWith('..') || !this.texFiles.includes(resolved) || resolved === this.magicRoot) return false
-    this.magicRoot = resolved
+    let target: string
+    if (this.current.rootCandidates.includes(rel)) {
+      // Opening a root document makes it the root again (e.g. back to main.tex from a
+      // chapter that pointed at another root).
+      target = rel
+    } else {
+      const magic = parseMagicRoot(content)
+      if (!magic) return false
+      const dir = path.posix.dirname(rel)
+      target = path.posix.normalize(path.posix.join(dir === '.' ? '' : dir, magic.replace(/\\/g, '/')))
+      if (target.startsWith('..') || !this.texFiles.includes(target)) return false
+    }
+    if (target === this.magicRoot) return false
+    this.magicRoot = target
     const before = this.current.rootFile
     const { rootFile, rootSource } = this.effectiveRoot(this.current.rootCandidates)
     this.current = { ...this.current, rootFile, rootSource, rootPinned: rootSource === 'pinned' }
