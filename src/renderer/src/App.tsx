@@ -5,7 +5,6 @@ import { FileTree } from './components/FileTree'
 import { EditorPane } from './components/EditorPane'
 import { PdfPane } from './components/PdfPane'
 import { ProblemsPanel } from './components/ProblemsPanel'
-import { ChatPane } from './components/Placeholders'
 import { closeAllDocuments, handleExternalChanges } from './editor/documents'
 import { useWorkspace } from './store/workspace'
 import { useCompile } from './store/compile'
@@ -47,29 +46,29 @@ export function App(): React.JSX.Element {
   return (
     <div className="app">
       <Toolbar />
-      <Group orientation="vertical" className="main-group">
-        <Panel defaultSize="78" minSize="30">
-          <Group orientation="horizontal">
-            <Panel id="tree" defaultSize="13" minSize="8">
-              <FileTree />
+      <Group orientation="horizontal" className="main-group">
+        <Panel id="left" defaultSize="55" minSize="25">
+          <Group orientation="vertical">
+            <Panel id="top" defaultSize="78" minSize="30">
+              <Group orientation="horizontal">
+                <Panel id="tree" defaultSize="22" minSize="10" collapsible>
+                  <FileTree />
+                </Panel>
+                <Separator className="sep-v" />
+                <Panel id="editor" defaultSize="78" minSize="30">
+                  <EditorPane />
+                </Panel>
+              </Group>
             </Panel>
-            <Separator className="sep-v" />
-            <Panel id="editor" defaultSize="37" minSize="15">
-              <EditorPane />
-            </Panel>
-            <Separator className="sep-v" />
-            <Panel id="pdf" defaultSize="32" minSize="12">
-              <PdfPane />
-            </Panel>
-            <Separator className="sep-v" />
-            <Panel id="chat" defaultSize="18" minSize="10" collapsible>
-              <ChatPane />
+            <Separator className="sep-h" />
+            <Panel id="problems" defaultSize="22" minSize="5" collapsible>
+              <ProblemsPanel />
             </Panel>
           </Group>
         </Panel>
-        <Separator className="sep-h" />
-        <Panel defaultSize="22" minSize="5" collapsible>
-          <ProblemsPanel />
+        <Separator className="sep-v" />
+        <Panel id="pdf" defaultSize="45" minSize="15">
+          <PdfPane />
         </Panel>
       </Group>
     </div>

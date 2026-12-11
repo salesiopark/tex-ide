@@ -4,6 +4,16 @@ import { closeDocument, getModel, isDirty, openDocument, reloadFromDisk, saveDoc
 import { forwardSync, registerCursorProvider } from '../pdf/sync'
 import { useWorkspace } from '../store/workspace'
 
+const FONT_KEY = 'texide.editorFontSize'
+const FONT_MIN = 8
+const FONT_MAX = 40
+const FONT_DEFAULT = 14
+
+function savedFontSize(): number {
+  const n = Number(localStorage.getItem(FONT_KEY))
+  return Number.isFinite(n) && n >= FONT_MIN && n <= FONT_MAX ? n : FONT_DEFAULT
+}
+
 export function EditorPane(): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -17,7 +27,7 @@ export function EditorPane(): React.JSX.Element {
       model: null,
       theme: 'texide-dark',
       automaticLayout: true,
-      fontSize: 14,
+      fontSize: savedFontSize(),
       fontFamily: "'Cascadia Code', Consolas, 'D2Coding', monospace",
       wordWrap: 'on',
       minimap: { enabled: false },
@@ -42,8 +52,28 @@ export function EditorPane(): React.JSX.Element {
       if (!model || !pos) return null
       return { path: model.uri.path.slice(1), line: pos.lineNumber, column: pos.column - 1 }
     })
+    // Ctrl+wheel (and Ctrl+= / Ctrl+- / Ctrl+0) changes the editor font size; remembered across runs.
+    const setFontSize = (size: number): void => {
+      const next = Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(size)))
+      editor.updateOptions({ fontSize: next })
+      localStorage.setItem(FONT_KEY, String(next))
+    }
+    const currentFont = (): number => editor.getOption(monaco.editor.EditorOption.fontSize)
+    const onWheel = (e: WheelEvent): void => {
+      if (!e.ctrlKey || e.deltaY === 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      setFontSize(currentFont() + (e.deltaY < 0 ? 1 : -1))
+    }
+    const host = hostRef.current!
+    host.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Equal, () => setFontSize(currentFont() + 1))
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Minus, () => setFontSize(currentFont() - 1))
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Digit0, () => setFontSize(FONT_DEFAULT))
+
     editorRef.current = editor
     return () => {
+      host.removeEventListener('wheel', onWheel, { capture: true })
       registerCursorProvider(null)
       editor.dispose()
     }
