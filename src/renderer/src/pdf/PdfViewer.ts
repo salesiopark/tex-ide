@@ -62,6 +62,7 @@ export class PdfViewer {
     container.appendChild(this.inner)
     container.addEventListener('scroll', this.onScroll, { passive: true })
     container.addEventListener('dblclick', this.onDblClick)
+    container.addEventListener('wheel', this.onWheel, { passive: false })
     this.resizeObs = new ResizeObserver(() => {
       const w = this.container.clientWidth
       if (w !== this.lastWidth) {
@@ -141,11 +142,45 @@ export class PdfViewer {
     this.relayout()
   }
 
+  /** Zoom by `factor`, keeping the document point under (clientX, clientY) in place. */
+  zoomAt(factor: number, clientX: number, clientY: number): void {
+    if (!this.doc || this.slots.length === 0) return
+    // The page under the pointer (or the nearest one vertically).
+    let best = 0
+    let bestDist = Infinity
+    for (let i = 0; i < this.slots.length; i++) {
+      const r = this.slots[i].div.getBoundingClientRect()
+      const d = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0
+      if (d < bestDist) {
+        bestDist = d
+        best = i
+        if (d === 0) break
+      }
+    }
+    const div = this.slots[best].div
+    const before = div.getBoundingClientRect()
+    const px = (clientX - before.left) / this.scale
+    const py = (clientY - before.top) / this.scale
+    this.setZoom((this.zoom === 'fit' ? this.scale : this.zoom) * factor)
+    const after = div.getBoundingClientRect()
+    this.container.scrollLeft += after.left + px * this.scale - clientX
+    this.container.scrollTop += after.top + py * this.scale - clientY
+  }
+
+  private onWheel = (e: WheelEvent): void => {
+    if (!e.ctrlKey || e.deltaY === 0) return
+    e.preventDefault()
+    // ~1.16x per mouse-wheel notch (deltaY 100); touchpads send smaller steps.
+    const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY
+    this.zoomAt(Math.exp(-Math.max(-300, Math.min(300, delta)) * 0.0015), e.clientX, e.clientY)
+  }
+
   destroy(): void {
     this.loadGen++
     this.resizeObs.disconnect()
     this.container.removeEventListener('scroll', this.onScroll)
     this.container.removeEventListener('dblclick', this.onDblClick)
+    this.container.removeEventListener('wheel', this.onWheel)
     for (const s of this.slots) s.task?.cancel()
     void this.doc?.loadingTask.destroy()
     this.doc = null
@@ -289,8 +324,9 @@ export class PdfViewer {
     const canvas = document.createElement('canvas')
     canvas.width = Math.floor(vp.width)
     canvas.height = Math.floor(vp.height)
-    canvas.style.width = `${Math.floor(s.baseW * scale)}px`
-    canvas.style.height = `${Math.floor(s.baseH * scale)}px`
+    // Stretch with the page box, so a zoom step looks right before the re-render lands.
+    canvas.style.width = '100%'
+    canvas.style.height = '100%'
     s.task?.cancel()
     const task = page.render({ canvas, viewport: vp })
     s.task = task
