@@ -63,6 +63,7 @@ export class PdfViewer {
     container.addEventListener('scroll', this.onScroll, { passive: true })
     container.addEventListener('dblclick', this.onDblClick)
     container.addEventListener('wheel', this.onWheel, { passive: false })
+    container.addEventListener('pointerdown', this.onPointerDown)
     this.resizeObs = new ResizeObserver(() => {
       const w = this.container.clientWidth
       if (w !== this.lastWidth) {
@@ -167,6 +168,36 @@ export class PdfViewer {
     this.container.scrollTop += after.top + py * this.scale - clientY
   }
 
+  /** Left-button drag pans the view (scrolls both ways). */
+  private onPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 || e.pointerType === 'touch') return
+    const c = this.container
+    const r = c.getBoundingClientRect()
+    // Leave the scrollbars alone.
+    if (e.clientX - r.left >= c.clientWidth || e.clientY - r.top >= c.clientHeight) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startY = e.clientY
+    const left = c.scrollLeft
+    const top = c.scrollTop
+    c.setPointerCapture(e.pointerId)
+    c.classList.add('panning')
+    const move = (ev: PointerEvent): void => {
+      c.scrollLeft = left - (ev.clientX - startX)
+      c.scrollTop = top - (ev.clientY - startY)
+    }
+    const end = (ev: PointerEvent): void => {
+      c.releasePointerCapture(ev.pointerId)
+      c.classList.remove('panning')
+      c.removeEventListener('pointermove', move)
+      c.removeEventListener('pointerup', end)
+      c.removeEventListener('pointercancel', end)
+    }
+    c.addEventListener('pointermove', move)
+    c.addEventListener('pointerup', end)
+    c.addEventListener('pointercancel', end)
+  }
+
   private onWheel = (e: WheelEvent): void => {
     if (!e.ctrlKey || e.deltaY === 0) return
     e.preventDefault()
@@ -181,6 +212,7 @@ export class PdfViewer {
     this.container.removeEventListener('scroll', this.onScroll)
     this.container.removeEventListener('dblclick', this.onDblClick)
     this.container.removeEventListener('wheel', this.onWheel)
+    this.container.removeEventListener('pointerdown', this.onPointerDown)
     for (const s of this.slots) s.task?.cancel()
     void this.doc?.loadingTask.destroy()
     this.doc = null
@@ -217,11 +249,13 @@ export class PdfViewer {
   }
 
   private onDblClick = (e: MouseEvent): void => {
-    const pageDiv = (e.target as HTMLElement).closest('.pdf-page') as HTMLDivElement | null
-    if (!pageDiv) return
-    const idx = this.slots.findIndex((s) => s.div === pageDiv)
+    // Find the page by position: pointer capture (drag-to-pan) makes the container the target.
+    const idx = this.slots.findIndex((s) => {
+      const r = s.div.getBoundingClientRect()
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+    })
     if (idx < 0) return
-    const rect = pageDiv.getBoundingClientRect()
+    const rect = this.slots[idx].div.getBoundingClientRect()
     this.onPageDoubleClick(idx + 1, (e.clientX - rect.left) / this.scale, (e.clientY - rect.top) / this.scale)
   }
 
