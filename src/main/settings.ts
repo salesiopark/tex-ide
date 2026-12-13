@@ -1,4 +1,5 @@
 import type { EngineSetting } from '@shared/ipc'
+import type { WindowBounds } from './pdfWindowBounds'
 import path from 'node:path'
 import fs from 'node:fs/promises'
 
@@ -9,12 +10,19 @@ export interface SettingsData {
   /** Engine setting per project folder. */
   engines?: Record<string, EngineSetting>
   autoCompile?: boolean
+  /** Whether the PDF viewer is detached into a separate window. */
+  pdfUndocked?: boolean
+  /** Last saved bounds of the detached PDF window. */
+  pdfWindowBounds?: WindowBounds
+  /** Whether PDF color inversion is enabled. */
+  pdfInverted?: boolean
 }
 
 /** Small JSON settings file in the app's userData folder. */
 export class Settings {
   private data: SettingsData = {}
   private file: string
+  private writeQueue: Promise<void> = Promise.resolve()
 
   constructor(userDataDir: string) {
     this.file = path.join(userDataDir, 'settings.json')
@@ -32,9 +40,16 @@ export class Settings {
     return this.data
   }
 
-  async update(patch: Partial<SettingsData>): Promise<void> {
+  update(patch: Partial<SettingsData>): Promise<void> {
     this.data = { ...this.data, ...patch }
-    await fs.mkdir(path.dirname(this.file), { recursive: true })
-    await fs.writeFile(this.file, JSON.stringify(this.data, null, 2), 'utf8')
+    const snapshot = JSON.stringify(this.data, null, 2)
+    const run = async (): Promise<void> => {
+      await fs.mkdir(path.dirname(this.file), { recursive: true })
+      const tmp = `${this.file}.tmp`
+      await fs.writeFile(tmp, snapshot, 'utf8')
+      await fs.rename(tmp, this.file)
+    }
+    this.writeQueue = this.writeQueue.then(run, run)
+    return this.writeQueue
   }
 }

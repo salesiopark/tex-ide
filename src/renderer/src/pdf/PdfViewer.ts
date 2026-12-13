@@ -5,6 +5,7 @@
 // - the previous document is destroyed after the swap
 import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
+import type { PdfViewState } from '@shared/ipc'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -52,7 +53,10 @@ export class PdfViewer {
   private rafPending = false
   private resizeObs: ResizeObserver
   private lastWidth = 0
+  private pendingView: PdfViewState | null = null
   onState: (s: ViewerState) => void = () => {}
+  /** Fired whenever scroll page/fraction or zoom changes while a document is loaded. */
+  onViewChange: (v: PdfViewState) => void = () => {}
   /** Double-click on a page: 1-based page and position in PDF points (top-left origin). */
   onPageDoubleClick: (page: number, x: number, y: number) => void = () => {}
 
@@ -74,6 +78,32 @@ export class PdfViewer {
     this.resizeObs.observe(container)
   }
 
+  /** Provide scroll/zoom state to restore on the first load (e.g. after dock/undock). */
+  setInitialView(view: PdfViewState | null): void {
+    if (this.doc) return
+    this.pendingView = view
+    if (view) this.zoom = view.zoom
+  }
+
+  /** Capture current scroll/zoom state so it can be restored across dock/undock. */
+  getViewState(): PdfViewState | null {
+    const anchor = this.captureAnchor()
+    if (!anchor) return null
+    return { page: anchor.page, frac: anchor.frac, zoom: this.zoom }
+  }
+
+  /** Clear the currently displayed document (e.g. when switching projects). */
+  clear(): void {
+    this.loadGen++
+    this.pendingView = null
+    for (const s of this.slots) s.task?.cancel()
+    void this.doc?.loadingTask.destroy()
+    this.doc = null
+    this.slots = []
+    this.inner.replaceChildren()
+    this.emitState()
+  }
+
   async load(data: Uint8Array): Promise<void> {
     const gen = ++this.loadGen
     const task = openPdf(data)
@@ -93,7 +123,12 @@ export class PdfViewer {
       void newDoc.loadingTask.destroy()
       return
     }
-    const anchor = this.captureAnchor()
+    const initial = !this.doc ? this.pendingView : null
+    if (initial) {
+      this.zoom = initial.zoom
+      this.pendingView = null
+    }
+    const anchor = this.captureAnchor() ?? (initial ? { page: initial.page, frac: initial.frac } : null)
     const newSlots: Slot[] = pages.map((p) => {
       const vp = p.getViewport({ scale: 1 })
       const div = document.createElement('div')
@@ -105,7 +140,8 @@ export class PdfViewer {
 
     // Render the pages that will be visible after the swap, off-DOM, before swapping.
     const tops = this.layoutTops(newSlots, scale)
-    const targetTop = anchor ? tops[Math.min(anchor.page, newSlots.length - 1)] + anchor.frac * newSlots[Math.min(anchor.page, newSlots.length - 1)].baseH * scale : 0
+    const anchorIdx = anchor ? Math.min(Math.max(anchor.page, 0), newSlots.length - 1) : 0
+    const targetTop = anchor ? tops[anchorIdx] + Math.max(0, anchor.frac) * newSlots[anchorIdx].baseH * scale : 0
     const viewH = this.container.clientHeight
     const visible = newSlots.map((_, i) => i).filter((i) => tops[i] + newSlots[i].baseH * scale >= targetTop - viewH * 0.5 && tops[i] <= targetTop + viewH * 1.5)
     await Promise.all(visible.map((i) => this.renderSlot(pages[i], newSlots[i], scale).catch(() => {})))
@@ -385,5 +421,6 @@ export class PdfViewer {
       pages: this.slots.length,
       zoomLabel: this.zoom === 'fit' ? '폭 맞춤' : `${Math.round(this.scale * 100)}%`
     })
+    if (anchor) this.onViewChange({ page: anchor.page, frac: anchor.frac, zoom: this.zoom })
   }
 }

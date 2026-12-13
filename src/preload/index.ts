@@ -1,5 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BufferUpdate, CompileResult, CompileStatus, FsChange, MenuCommand, ProjectInfo, TexIdeApi } from '@shared/ipc'
+import type {
+  BufferUpdate,
+  CompileResult,
+  CompileStatus,
+  FsChange,
+  MenuCommand,
+  PdfDockChange,
+  PdfViewState,
+  ProjectInfo,
+  SyncBox,
+  SyncTarget,
+  TexIdeApi
+} from '@shared/ipc'
 
 const api: TexIdeApi = {
   openProjectDialog: () => ipcRenderer.invoke('project:openDialog'),
@@ -17,6 +29,7 @@ const api: TexIdeApi = {
   },
   compile: (kind) => ipcRenderer.send('compile:request', kind),
   getCompileSettings: () => ipcRenderer.invoke('compile:getSettings'),
+  getCompileStatus: () => ipcRenderer.invoke('compile:getStatus'),
   getLastCompileResult: () => ipcRenderer.invoke('compile:getLast'),
   setCompileSettings: (patch) => ipcRenderer.invoke('compile:setSettings', patch),
   onCompileStatus: (listener) => {
@@ -48,6 +61,46 @@ const api: TexIdeApi = {
     const handler = (_e: unknown, cmd: MenuCommand): void => listener(cmd)
     ipcRenderer.on('menu:command', handler)
     return () => ipcRenderer.removeListener('menu:command', handler)
+  },
+  getPdfState: () => ipcRenderer.invoke('pdf:getState'),
+  undockPdf: (viewState?: PdfViewState | null) => ipcRenderer.invoke('pdf:undock', viewState),
+  dockPdf: (viewState?: PdfViewState | null) => ipcRenderer.invoke('pdf:dock', viewState),
+  focusPdfWindow: () => ipcRenderer.invoke('pdf:focus'),
+  reportPdfViewState: (viewState: PdfViewState) => ipcRenderer.send('pdf:viewState', viewState),
+  setPdfInverted: (inverted: boolean) => ipcRenderer.send('pdf:setInverted', inverted),
+  onPdfDockChanged: (listener) => {
+    const handler = (_e: unknown, change: PdfDockChange): void => listener(change)
+    ipcRenderer.on('pdf:dockChanged', handler)
+    return () => ipcRenderer.removeListener('pdf:dockChanged', handler)
+  },
+  onPdfInvertedChanged: (listener) => {
+    const handler = (_e: unknown, inverted: boolean): void => listener(inverted)
+    ipcRenderer.on('pdf:invertedChanged', handler)
+    return () => ipcRenderer.removeListener('pdf:invertedChanged', handler)
+  },
+  highlightPdf: (boxes: SyncBox[]) => ipcRenderer.send('pdf:highlight', boxes),
+  onPdfHighlight: (listener) => {
+    const handler = (_e: unknown, boxes: SyncBox[]): void => listener(boxes)
+    ipcRenderer.on('pdf:highlight', handler)
+    return () => ipcRenderer.removeListener('pdf:highlight', handler)
+  },
+  requestForwardSync: () => ipcRenderer.send('pdf:requestForwardSync'),
+  onForwardSyncRequest: (listener) => {
+    const handler = (): void => listener()
+    ipcRenderer.on('pdf:requestForwardSync', handler)
+    return () => ipcRenderer.removeListener('pdf:requestForwardSync', handler)
+  },
+  revealSource: (file, line) => ipcRenderer.send('editor:reveal', { file, line }),
+  onRevealSource: (listener) => {
+    const handler = (_e: unknown, target: SyncTarget): void => listener(target)
+    ipcRenderer.on('editor:reveal', handler)
+    return () => ipcRenderer.removeListener('editor:reveal', handler)
+  },
+  reportStatus: (message) => ipcRenderer.send('status:report', message),
+  onStatusMessage: (listener) => {
+    const handler = (_e: unknown, message: string): void => listener(message)
+    ipcRenderer.on('status:message', handler)
+    return () => ipcRenderer.removeListener('status:message', handler)
   }
 }
 

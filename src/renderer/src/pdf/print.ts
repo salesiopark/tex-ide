@@ -7,8 +7,8 @@ import { useWorkspace } from '../store/workspace'
 const PRINT_DPI = 200
 let printing = false
 
-export async function printPdf(): Promise<void> {
-  const setStatus = useWorkspace.getState().setStatus
+export async function printPdf(onStatus?: (msg: string) => void): Promise<void> {
+  const setStatus = onStatus ?? useWorkspace.getState().setStatus
   const bytes = useCompile.getState().pdf
   if (!bytes) {
     setStatus('인쇄할 PDF가 없습니다. 먼저 컴파일하세요.')

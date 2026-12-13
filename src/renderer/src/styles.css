@@ -91,11 +91,12 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .cbadge.busy { background: #2b3445; color: #9cdcfe; }
 
 /* PDF pane */
+.pdf-window > .pdf-pane { flex: 1; min-height: 0; }
 .pdf-header { display: flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; }
-.pdf-header > span:first-child { text-transform: uppercase; letter-spacing: 0.05em; }
+.pdf-header > span:first-child { text-transform: uppercase; letter-spacing: 0.05em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pane-header .spacer { flex: 1; }
-.pdf-pageinfo { margin-right: 6px; font-weight: normal; }
-.icon-btn { background: none; border: 1px solid transparent; color: var(--fg); border-radius: 3px; padding: 0 6px; height: 22px; cursor: pointer; font: inherit; font-weight: normal; }
+.pdf-pageinfo { margin-right: 6px; font-weight: normal; flex: none; white-space: nowrap; }
+.icon-btn { background: none; border: 1px solid transparent; color: var(--fg); border-radius: 3px; padding: 0 6px; height: 22px; cursor: pointer; font: inherit; font-weight: normal; flex: none; white-space: nowrap; }
 .icon-btn:hover { border-color: var(--border); background: var(--bg-3); }
 .zoom-label { min-width: 64px; }
 .pdf-scroll { flex: 1; min-height: 0; overflow: auto; background: #3a3a3a; }
@@ -103,9 +104,11 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .pdf-page { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); flex: none; }
 .pdf-page canvas { display: block; }
 .pdf-empty { position: absolute; top: 40px; left: 0; right: 0; text-align: center; }
-.pdf-badge { position: absolute; top: 38px; right: 16px; padding: 3px 10px; border-radius: 10px; font-size: 12px; pointer-events: none; }
+.pdf-badges { position: absolute; top: 38px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.pdf-badge { padding: 3px 10px; border-radius: 10px; font-size: 12px; pointer-events: none; }
 .pdf-badge.error { background: rgba(120, 30, 30, 0.92); color: #ffd7d0; }
-.pdf-badge.busy { background: rgba(30, 50, 80, 0.92); color: #cfe6ff; top: 66px; }
+.pdf-badge.busy { background: rgba(30, 50, 80, 0.92); color: #cfe6ff; }
+.pdf-badge.info { background: rgba(45, 45, 48, 0.94); color: #e6e6e6; border: 1px solid var(--border); }
 
 /* Problems panel */
 .problems-header { display: flex; align-items: center; gap: 2px; padding: 0 4px; text-transform: none; letter-spacing: 0; }

@@ -151,6 +151,28 @@ export interface DocOutline {
   labels: LabelEntry[]
 }
 
+/** Snapshot of PDF scroll/zoom state preserved across dock/undock transitions. */
+export interface PdfViewState {
+  /** 0-based page index. */
+  page: number
+  /** Scroll fraction within the page (>= 0). */
+  frac: number
+  /** 'fit' for fit-width, or an explicit numeric scale. */
+  zoom: 'fit' | number
+}
+
+export interface PdfWindowState {
+  docked: boolean
+  /** Persisted invert preference, or null if not yet saved in main settings. */
+  inverted: boolean | null
+  viewState: PdfViewState | null
+}
+
+export interface PdfDockChange {
+  docked: boolean
+  viewState: PdfViewState | null
+}
+
 export interface TexIdeApi {
   openProjectDialog(): Promise<ProjectInfo | null>
   getProject(): Promise<ProjectInfo | null>
@@ -163,6 +185,7 @@ export interface TexIdeApi {
   onProjectChanged(listener: (project: ProjectInfo | null) => void): () => void
   compile(kind: CompileKind): void
   getCompileSettings(): Promise<CompileSettings>
+  getCompileStatus(): Promise<CompileStatus>
   getLastCompileResult(): Promise<CompileResult | null>
   setCompileSettings(patch: Partial<CompileSettings>): Promise<CompileSettings>
   onCompileStatus(listener: (s: CompileStatus) => void): () => void
@@ -176,4 +199,21 @@ export interface TexIdeApi {
   getOutline(): Promise<DocOutline>
   /** Sources or numbers may have changed (edits, saves, compiles, root change). */
   onOutlineDirty(listener: () => void): () => void
+  // PDF dock / undock and cross-window sync
+  getPdfState(): Promise<PdfWindowState>
+  undockPdf(viewState?: PdfViewState | null): Promise<void>
+  dockPdf(viewState?: PdfViewState | null): Promise<void>
+  focusPdfWindow(): Promise<void>
+  reportPdfViewState(viewState: PdfViewState): void
+  setPdfInverted(inverted: boolean): void
+  onPdfDockChanged(listener: (change: PdfDockChange) => void): () => void
+  onPdfInvertedChanged(listener: (inverted: boolean) => void): () => void
+  highlightPdf(boxes: SyncBox[]): void
+  onPdfHighlight(listener: (boxes: SyncBox[]) => void): () => void
+  requestForwardSync(): void
+  onForwardSyncRequest(listener: () => void): () => void
+  revealSource(file: string, line: number): void
+  onRevealSource(listener: (target: SyncTarget) => void): () => void
+  reportStatus(message: string): void
+  onStatusMessage(listener: (message: string) => void): () => void
 }

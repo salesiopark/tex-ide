@@ -2,10 +2,12 @@ import type { EngineSetting } from '@shared/ipc'
 import { openFolder, saveAllDocuments } from '../commands'
 import { useWorkspace } from '../store/workspace'
 import { useCompile } from '../store/compile'
+import { useView } from '../store/view'
 
 export function Toolbar(): React.JSX.Element {
   const { project, setProject, status } = useWorkspace()
   const { status: cstatus, last, settings, setSettings } = useCompile()
+  const pdfDocked = useView((s) => s.pdfDocked)
 
   const changeRoot = async (value: string): Promise<void> => {
     const info = await window.texide.setRootFile(value === '__auto__' ? null : value)
@@ -70,6 +72,16 @@ export function Toolbar(): React.JSX.Element {
       {badge}
       <span className="spacer" />
       <span className="status">{status}</span>
+      {!pdfDocked && (
+        <>
+          <button onClick={() => void window.texide.focusPdfWindow()} title="분리된 PDF 창을 앞으로 가져오기">
+            PDF 창
+          </button>
+          <button onClick={() => void window.texide.dockPdf()} title="PDF 뷰어를 메인 창에 도킹 (Ctrl+Shift+U)">
+            ⮌ 도킹
+          </button>
+        </>
+      )}
     </div>
   )
 }
